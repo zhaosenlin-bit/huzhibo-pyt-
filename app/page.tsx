@@ -17,9 +17,10 @@ import LeaderboardModal from "@/components/game/LeaderboardModal";
 import { SyncStatusIndicator } from "@/components/game/SyncStatusIndicator";
 import { Level } from "@/lib/levels";
 import { getLearningChapter, getLearningCopy, type LearningSubjectId } from "@/lib/learningHub";
+import { IS_EXPLORE_ENABLED } from "@/lib/adventure3d/feature";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { Trophy, LogOut, User, Volume2, VolumeX, Languages, Globe2, BrainCircuit, ExternalLink, Keyboard, Gamepad2, Menu, X } from "lucide-react";
+import { Trophy, LogOut, User, Volume2, VolumeX, Languages, Globe2, BrainCircuit, ExternalLink, Keyboard, Gamepad2, Menu, X, Compass } from "lucide-react";
 import Footer from "@/components/Footer";
 import CoinBalance from "@/components/ui/CoinBalance";
 import CoinHistory from "@/components/ui/CoinHistory";
@@ -464,6 +465,26 @@ export default function Home() {
                             </div>
                         </div>
                     </button>
+
+                    {/* 3D探索 - 独立板块（仅本地可见，生产构建里不出现） */}
+                    {IS_EXPLORE_ENABLED && (
+                    <button
+                        onClick={() => router.push('/explore')}
+                        className="relative w-full mb-4 sm:mb-8 p-4 sm:p-6 bg-gradient-to-r from-cyan-600 to-teal-600 hover:from-cyan-500 hover:to-teal-500 rounded-xl border-2 sm:border-4 border-cyan-400 transition-all active:scale-95 sm:hover:scale-105 group min-h-[80px]"
+                    >
+                        <div className="flex items-center justify-center gap-2 sm:gap-4">
+                            <span className="flex h-10 w-10 items-center justify-center rounded-2xl border border-cyan-100/30 bg-white/10 text-white sm:h-14 sm:w-14">
+                                <Compass className="h-5 w-5 sm:h-7 sm:w-7" />
+                            </span>
+                            <div className="text-left">
+                                <h2 className="text-xl sm:text-3xl font-pixel text-white">3D探索</h2>
+                                <p className="text-cyan-100 text-xs sm:text-sm mt-1">
+                                    逛森林、捡练习本、答对护林员的题，换金币、钻石和技能
+                                </p>
+                            </div>
+                        </div>
+                    </button>
+                    )}
 
                     {!selectedSubject ? (
                         <SubjectSelect

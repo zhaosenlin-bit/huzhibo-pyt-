@@ -195,6 +195,19 @@ def ensure_sqlite_schema_compatibility():
                     if "duplicate column name" not in str(exc).lower():
                         raise
 
+        # 3D 探索任务进度 (v2.4.0新增)
+        progress_columns = conn.exec_driver_sql("PRAGMA table_info(user_progress)").fetchall()
+        if progress_columns:
+            progress_existing = {col[1] for col in progress_columns}
+            if "explore_progress" not in progress_existing:
+                try:
+                    conn.exec_driver_sql(
+                        "ALTER TABLE user_progress ADD COLUMN explore_progress TEXT DEFAULT '{}'"
+                    )
+                except Exception as exc:
+                    if "duplicate column name" not in str(exc).lower():
+                        raise
+
 
 def ensure_database_ready() -> None:
     global _schema_ready

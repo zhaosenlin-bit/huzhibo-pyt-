@@ -13,6 +13,10 @@ const PhaserGame = dynamicImport(() => import('@/components/world/PhaserGame'), 
     ssr: false,
     loading: () => <div className="w-full h-screen bg-gradient-to-b from-[#0a0e27] via-[#1a1e3e] to-[#0a0e27] flex items-center justify-center text-blue-400 font-pixel">开放世界加载中...</div>
 });
+const Adventure3D = dynamicImport(() => import('@/components/world/Adventure3D'), {
+    ssr: false,
+    loading: () => <div className="w-full h-screen bg-[#0a0e27] flex items-center justify-center text-cyan-300 font-pixel">3D探险加载中...</div>
+});
 import SkillChallengeModal from "@/components/game/SkillChallengeModal";
 import DoorChallengeModal from "@/components/game/DoorChallengeModal";
 import SkillTreeModal from "@/components/game/SkillTreeModal";
@@ -58,6 +62,7 @@ const PlatformGame = dynamicImport(() => import("@/components/game/PlatformGame"
 import ResultModal from "@/components/game/ResultModal";
 import OnlinePlayersList from "@/components/world/OnlinePlayersList";
 import { useGameStore } from "@/store/gameStore";
+ import { IS_EXPLORE_ENABLED } from "@/lib/adventure3d/feature";
 import { useAuthStore } from "@/store/authStore";
 import { usePetStore } from "@/store/petStore";
 import { useSoundStore } from "@/store/soundStore";
@@ -96,6 +101,7 @@ export default function WorldPage() {
     // 新 PVP 三轮制系统
     const [showNewPvp, setShowNewPvp] = useState(false);
     const [showBattleRoyale, setShowBattleRoyale] = useState(false);
+    const [showAdventure3D, setShowAdventure3D] = useState(false);
     
     // 结果弹窗状态
     const [showResultModal, setShowResultModal] = useState(false);
@@ -336,6 +342,15 @@ export default function WorldPage() {
                     setCurrentDoorId('arena_door');
                     setShowDoorChallenge(true);
                     break;
+                case 'adventure_3d':
+                    // 3D探险 - 进入 3D 森林场景（仅本地可见）
+                    if (!IS_EXPLORE_ENABLED) {
+                        break;
+                    }
+                    debugLog('[WorldPage] 进入 3D 探险...');
+                    window.dispatchEvent(new Event('modal-opened'));
+                    setShowAdventure3D(true);
+                    break;
                 case 'creative':
                     // 创意工坊 - 显示加载提示后跳转到编辑器页面
                     debugLog('[WorldPage] 进入创意工坊...');
@@ -568,14 +583,14 @@ export default function WorldPage() {
             )}
             
             {/* Phaser游戏场景 */}
-            {!showPlatformGame && !showPvPBattle && (
+            {!showPlatformGame && !showPvPBattle && !showAdventure3D && (
                 <MobileGameWrapper showController={true}>
                     <PhaserGame />
                 </MobileGameWrapper>
             )}
             
             {/* 在线玩家列表 */}
-            {!showPlatformGame && !showPvPBattle && user && (
+            {!showPlatformGame && !showPvPBattle && !showAdventure3D && user && (
                 <OnlinePlayersList 
                     players={onlinePlayers}
                     currentUserId={user.id}
@@ -596,6 +611,16 @@ export default function WorldPage() {
                         window.dispatchEvent(new Event('scene-changed'));
                     }, 100);
                 }} />
+            )}
+
+            {/* 3D探险 */}
+            {showAdventure3D && (
+                <Adventure3D
+                    onExit={() => {
+                        setShowAdventure3D(false);
+                        window.dispatchEvent(new Event('modal-closed'));
+                    }}
+                />
             )}
 
             {/* Skill Challenge Modal */}

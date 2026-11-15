@@ -27,6 +27,8 @@ class UserProgress(Base):
     # 年龄分组战役进度 (v2.2.0新增)
     # 格式: {"primary-lower": {"completedLevels": [], "completedCampaigns": []}, ...}
     age_group_campaign_progress = Column(Text, default="{}")  # JSON对象
+    # 3D 探索任务进度 (v2.4.0新增)
+    explore_progress = Column(Text, default="{}")  # JSON对象
     
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     
@@ -120,6 +122,17 @@ class UserProgress(Base):
     def set_age_group_campaign_progress(self, progress):
         """设置年龄分组战役进度"""
         self.age_group_campaign_progress = json.dumps(progress)
+
+    def get_explore_progress(self):
+        """获取 3D 探索任务进度"""
+        try:
+            return json.loads(self.explore_progress) if self.explore_progress else {}
+        except (TypeError, ValueError):
+            return {}
+
+    def set_explore_progress(self, progress):
+        """保存 3D 探索任务进度"""
+        self.explore_progress = json.dumps(progress or {})
     
     def get_age_group_progress(self, age_group: str):
         """获取指定年龄组的战役进度"""

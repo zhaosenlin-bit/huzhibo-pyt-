@@ -10,6 +10,7 @@
  */
 
 import { useState, useEffect } from 'react';
+import { IS_EXPLORE_ENABLED } from '@/lib/adventure3d/feature';
 import { motion } from 'framer-motion';
 import LoginForm from './LoginForm';
 import RegisterForm from './RegisterForm';
@@ -141,6 +142,9 @@ export default function AuthModal() {
                             { icon: '/assets/theme/code-icon.svg', label: 'Python学习', color: 'from-blue-400 to-cyan-500' },
                             { icon: '/assets/theme/swords.svg', label: 'PK对战', color: 'from-orange-400 to-amber-500' },
                             { icon: '/assets/theme/palette.svg', label: '创意工坊', color: 'from-purple-400 to-pink-500' },
+                            ...(IS_EXPLORE_ENABLED
+                                ? [{ icon: '/assets/theme/compass.svg', label: '3D探索', color: 'from-cyan-300 to-teal-500' }]
+                                : []),
                         ].map((item, i) => (
                             <motion.div 
                                 key={item.label}

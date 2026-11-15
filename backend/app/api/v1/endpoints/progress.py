@@ -8,7 +8,8 @@ from app.models.progress import UserProgress, LevelCompletion
 from app.schemas.progress import (
     ProgressSave, ProgressResponse, LevelCompletionCreate, LevelCompletionResponse,
     AgeGroupProgressRequest, AgeGroupProgressResponse, AllAgeGroupProgressResponse,
-    CompleteCampaignLevelRequest, CompleteCampaignRequest, AgeGroupProgress
+    CompleteCampaignLevelRequest, CompleteCampaignRequest, AgeGroupProgress,
+    ExploreProgressRequest, ExploreProgressResponse
 )
 from app.services.coin_service import CoinService, CoinRewardCalculator
 from app.services.achievement_checker import achievement_checker
@@ -88,6 +89,10 @@ async def save_progress(
             else:
                 age_progress_dict[key] = val.model_dump() if hasattr(val, 'model_dump') else {"completedLevels": [], "completedCampaigns": []}
         user_progress.set_age_group_campaign_progress(age_progress_dict)
+
+    # 更新 3D 探索任务进度 (必须在commit之前)
+    if progress.explore_progress is not None:
+        user_progress.set_explore_progress(progress.explore_progress)
     
     db.commit()
     # 检查成就（等级/任务/满分等）
@@ -111,6 +116,7 @@ async def save_progress(
         completed_campaign_levels=user_progress.get_completed_campaign_levels(),
         campaign_progress=user_progress.get_campaign_progress(),
         age_group_campaign_progress=user_progress.get_age_group_campaign_progress(),
+        explore_progress=user_progress.get_explore_progress(),
         updated_at=user_progress.updated_at
     )
     response.new_achievements = [
@@ -124,6 +130,39 @@ async def save_progress(
     ]
 
     return response
+
+@router.post("/explore", response_model=ExploreProgressResponse)
+async def save_explore_progress(
+    payload: ExploreProgressRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """单独保存 3D 探索任务进度。
+
+    单独一个端点，而不是搭全量 /progress/save 的便车：
+    全量保存是节流的、且在 isSyncing 时会被静默跳过，探索进度很容易存不进去。
+    """
+    user_progress = db.query(UserProgress).filter(
+        UserProgress.user_id == current_user.id
+    ).first()
+    if not user_progress:
+        user_progress = UserProgress(user_id=current_user.id)
+        db.add(user_progress)
+
+    user_progress.set_explore_progress({
+        "current": payload.current,
+        "done": payload.done or [],
+        "notebooks": payload.notebooks or [],
+    })
+    db.commit()
+    db.refresh(user_progress)
+
+    return ExploreProgressResponse(
+        user_id=current_user.id,
+        explore_progress=user_progress.get_explore_progress(),
+        updated_at=user_progress.updated_at,
+    )
+
 
 @router.get("/load", response_model=ProgressResponse)
 async def load_progress(
@@ -161,6 +200,7 @@ async def load_progress(
         completed_campaign_levels=user_progress.get_completed_campaign_levels(),
         campaign_progress=user_progress.get_campaign_progress(),
         age_group_campaign_progress=user_progress.get_age_group_campaign_progress(),
+        explore_progress=user_progress.get_explore_progress(),
         updated_at=user_progress.updated_at
     )
 

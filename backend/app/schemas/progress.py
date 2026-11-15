@@ -27,6 +27,19 @@ class ProgressBase(BaseModel):
     campaign_progress: Optional[dict] = {}
     # 年龄分组战役进度 (v2.2.0新增)
     age_group_campaign_progress: Optional[Dict[str, AgeGroupProgress]] = {}
+    # 3D 探索任务进度 (v2.4.0新增)：{"current": "q1", "done": ["q1"], "notebooks": ["frag_1"]}
+    explore_progress: Optional[Dict[str, Any]] = {}
+
+class ExploreProgressRequest(BaseModel):
+    """3D 探索任务进度（单独保存，不影响其它进度字段）"""
+    current: str = "q1"
+    done: List[str] = []
+    notebooks: List[str] = []
+
+class ExploreProgressResponse(BaseModel):
+    user_id: int
+    explore_progress: Dict[str, Any] = {}
+    updated_at: Optional[datetime] = None
 
 class ProgressSave(ProgressBase):
     """保存进度请求"""

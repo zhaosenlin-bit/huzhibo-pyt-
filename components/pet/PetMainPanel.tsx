@@ -1,6 +1,7 @@
 ﻿'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { usePetStore } from '@/store/petStore';
 import { useAuthStore } from '@/store/authStore';
@@ -13,7 +14,7 @@ import FoodSelector from './FoodSelector';
 import { EvolutionAnimation } from './EvolutionAnimation';
 import { EvolutionPokedex } from './EvolutionPokedex';
 import { getCurrentStage, getNextStage } from '@/lib/petEvolution';
-import { Sparkles, BookOpen, Edit2, Home, Apple, Cpu, Zap } from 'lucide-react';
+import { Sparkles, BookOpen, Edit2, Home, Apple, Cpu, Zap, Box } from 'lucide-react';
 import PetEggDisplay from './PetEggDisplay';
 import AnimatedStatusValue from './AnimatedStatusValue';
 import StatusIcon from '@/components/ui/StatusIcon';
@@ -561,6 +562,13 @@ export default function PetMainPanel() {
                     >
                       成长说明
                     </button>
+                    <Link
+                      href="/pet-3d"
+                      className="col-span-2 flex h-10 items-center justify-center gap-1 rounded-full border border-[#ead8bd] bg-[#fffaf0] px-3 text-xs font-bold text-[#6b5140] transition hover:bg-white"
+                    >
+                      <Box className="w-4 h-4" />
+                      3D 图鉴
+                    </Link>
                   </div>
                   <div className="text-center text-[10px] leading-4 text-[#927866]">
                     进入小屋可以互动、喂养和观察宠物状态，持续提升亲密度与成长属性。

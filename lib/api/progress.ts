@@ -93,6 +93,8 @@ export interface GameProgress {
     campaign_progress?: { [campaignId: string]: number };
     // 年龄分组战役进度 (v2.2.0)
     age_group_campaign_progress?: { [ageGroup: string]: { completedLevels: string[]; completedCampaigns: string[] } };
+    // 3D 探索任务进度 (v2.4.0)
+    explore_progress?: { current?: string; done?: string[]; notebooks?: string[] };
 }
 
 export interface LevelCompletion {
@@ -116,6 +118,27 @@ export async function saveProgress(progress: GameProgress, token: string): Promi
         body: JSON.stringify(progress),
     });
     return handleResponse<any>(response);
+}
+
+/**
+ * 单独保存 3D 探索任务进度。
+ *
+ * 不用全量 /progress/save：那条路是节流的，而且在 isSyncing 时会被静默跳过，
+ * 探索进度很容易「捡了但存不进去」。
+ */
+export async function saveExploreProgress(
+    progress: { current?: string; done?: string[]; notebooks?: string[] },
+    token: string
+): Promise<void> {
+    const response = await fetch(`${getApiUrl()}/progress/explore`, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${token}`,
+        },
+        body: JSON.stringify(progress),
+    });
+    await handleResponse(response);
 }
 
 /**

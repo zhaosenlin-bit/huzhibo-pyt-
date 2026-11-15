@@ -9,6 +9,7 @@ import { AgeGroup } from '@/types/ageGroup';
 import { throttle } from '@/lib/utils/apiCache';
 import { toFriendlyMessage } from '@/lib/utils/friendlyError';
 import { mergeArenaRewardMarker } from '@/lib/arenaRewards';
+import { EMPTY_EXPLORE_PROGRESS, type ExploreProgress } from '@/lib/adventure3d/questChain';
 
 // 生产环境禁用调试日志
 // 只在真正的本地开发环境输出调试日志
@@ -77,6 +78,10 @@ export interface GameState {
     setSelectedAgeGroup: (ageGroup: AgeGroup) => void;
     // 按年龄段存储的战役进度
     ageGroupCampaignProgress: { [ageGroup: string]: { completed: string[]; levels: string[] } };
+
+    // 3D 探索任务进度（云端进度的一部分）
+    exploreProgress: ExploreProgress;
+    setExploreProgress: (next: ExploreProgress) => void;
     completeAgeGroupCampaign: (ageGroup: AgeGroup, campaignId: string) => void;
     completeAgeGroupLevel: (ageGroup: AgeGroup, levelId: string) => void;
 
@@ -166,6 +171,18 @@ export const useGameStore = create<GameState>()(
                 get().saveToCloud();
             },
 
+            setExploreProgress: (next) => {
+                set({ exploreProgress: next });
+                // 走专用端点，不依赖节流的 saveToCloud —— 否则很容易存不进去。
+                const { token, isAuthenticated } = useAuthStore.getState();
+                if (!isAuthenticated || !token) {
+                    return;
+                }
+                void progressAPI.saveExploreProgress(next, token).catch((error) => {
+                    console.error('[GameStore] Failed to save explore progress:', error);
+                });
+            },
+
             skills: [],
             unlockSkill: (skillId) => {
                 set((state) => {
@@ -188,6 +205,8 @@ export const useGameStore = create<GameState>()(
             // Age Group state
             selectedAgeGroup: null,
             ageGroupCampaignProgress: {},
+            // 3D 探索任务进度（本地默认从第一章开始）
+            exploreProgress: EMPTY_EXPLORE_PROGRESS,
 
             addArenaScore: (points) => {
                 set((state) => {
@@ -393,6 +412,10 @@ export const useGameStore = create<GameState>()(
                         campaignProgress: progress.campaign_progress || {},
                         // 加载年龄分组战役进度
                         ageGroupCampaignProgress: ageGroupProgress,
+                        exploreProgress: {
+                            ...EMPTY_EXPLORE_PROGRESS,
+                            ...(progress.explore_progress ?? {}),
+                        },
                         isSyncing: false,
                         lastSyncTime: Date.now()
                     });
@@ -406,6 +429,9 @@ export const useGameStore = create<GameState>()(
                         useAuthStore.getState().handleTokenExpired();
                     } else {
                         console.error('[GameStore] Failed to load progress from cloud:', error);
+                        // 🔒 关键：失败也必须复位 isSyncing，否则之后每次 saveToCloud()
+                        // 都会撞上 `if (state.isSyncing) return` 而被静默丢弃，进度永远存不进去。
+                        set({ isSyncing: false });
                         useAuthStore.getState().setSyncStatus(
                             'failed',
                             toFriendlyMessage(error, '云端进度暂时没有同步成功，本地进度还在。')
@@ -456,7 +482,9 @@ export const useGameStore = create<GameState>()(
                         completed_campaign_levels: state.completedCampaignLevels,
                         campaign_progress: state.campaignProgress,
                         // 保存年龄分组战役进度
-                        age_group_campaign_progress: ageGroupProgressForBackend
+                        age_group_campaign_progress: ageGroupProgressForBackend,
+                        // 3D 探索任务进度
+                        explore_progress: state.exploreProgress
                     };
 
                     await progressAPI.saveProgress(progress as progressAPI.GameProgress, token);

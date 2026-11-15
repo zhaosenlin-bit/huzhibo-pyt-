@@ -122,6 +122,7 @@ release/*.sha256.txt
 release/typing-resource-stability-*.json
 release/DEPLOY_STEPS_CODE_RESEARCH_*.md
 qa-level-*.png
+qa-explore-*.png
 tmp-br-debug.png
 tmp-br-guest-before-fill.png
 tmp-br-host-before-fill.png
@@ -133,3 +134,9 @@ tmp-br-host-before-fill.png
 
 # AI image generation response metadata may contain temporary signed URLs.
 art/**/*.json
+
+# 3D pet models pulled from polyfork.dev by scripts/fetch-pet-models.mjs.
+# The licence allows free commercial use with no attribution, but forbids
+# redistributing the model files themselves, so they stay out of the repo.
+/lib/models/pets/
+/lib/models/adventure/

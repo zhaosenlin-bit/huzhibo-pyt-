@@ -8,6 +8,7 @@ import { PetFollower } from '../entities/PetFollower';
 import { PET_CONFIGS, Pet, PetMood, PetStatus } from '@/types/pet';
 import { migratePetType } from '@/lib/pet/migration';
 import { buildWorldControlsText } from '@/lib/gameplayText';
+import { IS_EXPLORE_ENABLED } from '@/lib/adventure3d/feature';
 import { getDashProfile } from '@/lib/game/dashProfile';
 
 // 生产环境禁用调试日志
@@ -64,6 +65,8 @@ export class MainScene extends Phaser.Scene {
     
     // 玩家技能状态（从游戏状态获取）
     private playerSkills: string[] = [];
+    // 云端进度是异步回来的，场景可能先于它创建 —— 订阅一下才能及时拿到技能。
+    private unsubscribeSkills?: () => void;
     private moveKeys!: {
         up: Phaser.Input.Keyboard.Key;
         down: Phaser.Input.Keyboard.Key;
@@ -109,6 +112,20 @@ export class MainScene extends Phaser.Scene {
         // 从游戏状态获取玩家技能
         const gameState = useGameStore.getState();
         this.playerSkills = [...gameState.skills]; // 获取实际解锁的技能
+        // 云端进度加载是异步的，而 Phaser 场景往往先创建。
+        // 不订阅的话，刷新页面直接进开放世界时 playerSkills 会永远是空的：
+        // HUD 显示「已解锁技能: 暂无」，二段跳 / 冲刺等技能在开放世界里也全部失效。
+        this.unsubscribeSkills = useGameStore.subscribe((state, prevState) => {
+            if (state.skills === prevState.skills) {
+                return;
+            }
+            this.playerSkills = [...state.skills];
+            debugLog('[MainScene] Skills synced from store:', this.playerSkills.join(','));
+            // HUD 还没建好时不用刷，等 create() 跑完再说。
+            if (this.skillsSummaryText) {
+                this.updateSkillDisplay();
+            }
+        });
         this.timeSlowCooldown = 0;
         this.timeSlowDuration = 0;
         this.chemicalShieldCooldown = 0;
@@ -382,6 +399,10 @@ export class MainScene extends Phaser.Scene {
                 this.otherPlayerPets.forEach((petFollower) => petFollower.destroy());
                 this.otherPlayerPets.clear();
                 this.otherPlayerDirections.clear();
+                if (this.unsubscribeSkills) {
+                    this.unsubscribeSkills();
+                    this.unsubscribeSkills = undefined;
+                }
                 debugLog('[MainScene] All event listeners cleaned up on shutdown');
             });
         }
@@ -723,6 +744,20 @@ export class MainScene extends Phaser.Scene {
                 emoji: '⚡',
                 requiredSkills: []
             },
+            // 3D探险站点：仅本地可见（生产构建里不出现）
+            ...(IS_EXPLORE_ENABLED
+                ? [
+                    {
+                        id: 'adventure_3d',
+                        x: 1800,
+                        y: groundY - 300,
+                        title: '3D探险',
+                        color: 0x2dd4bf,
+                        emoji: '🧭',
+                        requiredSkills: []
+                    },
+                ]
+                : []),
             {
                 id: 'campaign',
                 x: 2100,

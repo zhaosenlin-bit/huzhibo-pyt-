@@ -21,6 +21,9 @@ CLIENT_COIN_LIMITS = {
     "wheel_spin": 100,
     "campaign_level_complete": 300,
     "code_research": 300,
+    # 3D 探索：捡回练习本 / 完成章节任务
+    "explore_notebook": 50,
+    "explore_quest": 300,
 }
 MAX_DESCRIPTION_LENGTH = 255
 

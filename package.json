@@ -11,6 +11,11 @@
     "qa:code-research:real": "node scripts/qa-code-research-real.mjs",
     "qa:typing-release": "node scripts/qa-typing-games-verify.cjs",
     "qa:pet-assets": "node scripts/audit-pet-assets.mjs",
+    "qa:explore": "node scripts/qa-explore-e2e.mjs",
+    "fetch:pet-models": "node scripts/fetch-pet-models.mjs",
+    "fetch:adventure-models": "node scripts/fetch-adventure-models.mjs",
+    "start:local": "powershell -ExecutionPolicy Bypass -File scripts/start-local.ps1",
+    "stop:local": "powershell -ExecutionPolicy Bypass -File scripts/stop-local.ps1",
     "audit:code-research:product": "node scripts/audit-code-research-product-score.mjs",
     "lint": "eslint",
     "typing:sync": "powershell -ExecutionPolicy Bypass -File scripts/sync-typing.ps1",
@@ -22,6 +27,8 @@
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",
     "@react-spring/web": "^10.0.3",
+    "@react-three/drei": "^10.0.0",
+    "@react-three/fiber": "^9.0.0",
     "@types/canvas-confetti": "^1.9.0",
     "@types/react-window": "^1.8.8",
     "canvas-confetti": "^1.9.4",
@@ -36,6 +43,7 @@
     "react-dom": "19.2.0",
     "react-window": "^2.2.5",
     "tailwind-merge": "^3.4.0",
+    "three": "^0.180.0",
     "zustand": "^5.0.8"
   },
   "devDependencies": {
