@@ -33,7 +33,11 @@ export function destroyPhaserGameSafely(
   parent?: HTMLElement | null,
 ): void {
   try {
-    game?.destroy(false);
+    // removeCanvas 传 true：让 Phaser 自己在下一帧销毁时摘掉它创建的 canvas。
+    // 传 false 时 Phaser 会保留 canvas，而我们的 clearPhaserContainer 跑在
+    // Phaser 插入 canvas 之前 —— React StrictMode 双挂载时，旧实例的 canvas 就会
+    // 滞留下来，把新实例的画布挤到可视区外（表现是「HUD 都在、画面全黑」）。
+    game?.destroy(true);
   } catch (error) {
     console.warn('[PhaserLifecycle] Phaser game destroy failed:', error);
   } finally {

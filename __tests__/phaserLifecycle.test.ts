@@ -23,7 +23,7 @@ function createContainer() {
 }
 
 describe('destroyPhaserGameSafely', () => {
-  it('destroys without asking Phaser to remove the React-owned canvas', () => {
+  it('asks Phaser to remove its own canvas so a stale one cannot linger', () => {
     const parent = createContainer();
     const activeChild = { parentNode: parent };
     const staleChild = { parentNode: null };
@@ -32,7 +32,7 @@ describe('destroyPhaserGameSafely', () => {
 
     expect(() => destroyPhaserGameSafely(game, parent as unknown as HTMLElement)).not.toThrow();
 
-    expect(game.destroy).toHaveBeenCalledWith(false);
+    expect(game.destroy).toHaveBeenCalledWith(true);
     expect(parent.childNodes).toEqual([staleChild]);
   });
 

@@ -1,6 +1,5 @@
 'use client';
 
-import type { ElementType } from 'react';
 import { useEffect, useMemo, useState } from 'react';
 import {
     ArrowUp,
@@ -14,6 +13,7 @@ import {
     Wind,
     X,
     Zap,
+    type LucideIcon,
 } from 'lucide-react';
 import { TRAINING_CURRENCY_LABEL } from '@/lib/gameEconomy';
 import { useGameStore } from '@/store/gameStore';
@@ -28,7 +28,9 @@ type SkillTab = 'shop' | 'campaign';
 
 interface ShopSkillCard {
     skillId: string;
-    icon: ElementType;
+    // 必须用具体的图标类型：用 ElementType 的话 JSX 会把 props 解析成 never，
+    // 报 “Type 'string' is not assignable to type 'never'”，直接卡住 next build。
+    icon: LucideIcon;
     summary: string;
     effect: string;
     prerequisiteSkills: string[];

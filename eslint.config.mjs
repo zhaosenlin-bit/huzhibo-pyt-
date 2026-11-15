@@ -21,6 +21,11 @@ const eslintConfig = defineConfig([
     "kenney_pico-8-city/**",
     // Mirrored browser-game bundles are runtime assets, not maintained source.
     "public/typing/game-res/**",
+    // Typing games ship prebuilt bundles + thousands of audio files. Not source.
+    "public/typing/**",
+    // 3D models pulled from polyfork.dev (see scripts/fetch-*-models.mjs).
+    // Generated bundles, some >1MB — linting them is pure waste.
+    "lib/models/**",
     // Ignore archived snapshots/tests
     "_archive_20260128/**",
   ]),
