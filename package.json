@@ -12,6 +12,7 @@
     "qa:typing-release": "node scripts/qa-typing-games-verify.cjs",
     "qa:pet-assets": "node scripts/audit-pet-assets.mjs",
     "qa:explore": "node scripts/qa-explore-e2e.mjs",
+    "qa:expedition": "node scripts/qa-expedition-e2e.mjs",
     "fetch:pet-models": "node scripts/fetch-pet-models.mjs",
     "fetch:adventure-models": "node scripts/fetch-adventure-models.mjs",
     "start:local": "powershell -ExecutionPolicy Bypass -File scripts/start-local.ps1",

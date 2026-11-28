@@ -123,6 +123,7 @@ release/typing-resource-stability-*.json
 release/DEPLOY_STEPS_CODE_RESEARCH_*.md
 qa-level-*.png
 qa-explore-*.png
+qa-expedition-*.png
 tmp-br-debug.png
 tmp-br-guest-before-fill.png
 tmp-br-host-before-fill.png
