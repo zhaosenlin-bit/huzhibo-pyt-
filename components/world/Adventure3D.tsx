@@ -25,6 +25,8 @@ import { useGameStore } from '@/store/gameStore';
 import { addCoinsToServer } from '@/lib/api/coinAPI';
 import QuestionModal from '@/components/game/QuestionModal';
 import { loadAdventureScene } from '@/lib/adventure3d/loadAdventureModels';
+import { loadOwnModelInstance } from '@/lib/adventure3d/ownModels';
+import { OWN_PROPS } from '@/lib/adventure3d/ownProps';
 import {
   ANIMALS,
   BLOCKERS,
@@ -555,6 +557,7 @@ function AdventureScene({
 
       <Terrain models={models} />
       <AdventureProps models={models} />
+      <OwnProps />
       {ANIMALS.map((animal) => (
         <Animal key={animal.id} model={models.get(animal.id)} home={animal} />
       ))}
@@ -945,3 +948,59 @@ export default function Adventure3D({ onExit }: Adventure3DProps) {
     </div>
   );
 }
+/**
+ * 自制模型（Blender 生成，见 scripts/blender/build-own-models.py）。
+ * 和 polyfork 那套混排 —— 那些模型不能再分发，自制的可以。
+ */
+function OwnProps() {
+    const { scene } = useThree();
+
+    useEffect(() => {
+        // 调试钩子：自动化验收要能查场景里的物体
+        (window as unknown as { __adventureScene?: THREE.Scene }).__adventureScene = scene;
+        return () => {
+            delete (window as unknown as { __adventureScene?: THREE.Scene }).__adventureScene;
+        };
+    }, [scene]);
+
+    const [groups, setGroups] = useState<Map<number, THREE.Group>>(new Map());
+
+    useEffect(() => {
+        let cancelled = false;
+        Promise.all(
+            OWN_PROPS.map(async (prop, index) => {
+                const group = await loadOwnModelInstance(prop.key);
+                // 摆位靠外层的 <group>（见下面的渲染），不用改模型自己的变换。
+                return { index, group };
+            })
+        )
+            .then((loaded) => {
+                if (cancelled) return;
+                setGroups(new Map(loaded.map((item) => [item.index, item.group])));
+            })
+            .catch((error) => console.error('[Adventure3D] 自制模型加载失败', error));
+        return () => {
+            cancelled = true;
+        };
+    }, []);
+
+    return (
+        <>
+            {OWN_PROPS.map((prop, index) => {
+                const group = groups.get(index);
+                if (!group) return null;
+                return (
+                    <group
+                        key={index}
+                        position={[prop.x, getTerrainHeight(prop.x, prop.z), prop.z]}
+                        rotation={[0, prop.rotY, 0]}
+                        scale={prop.scale}
+                    >
+                        <primitive object={group} />
+                    </group>
+                );
+            })}
+        </>
+    );
+}
+
