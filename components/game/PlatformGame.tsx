@@ -28,12 +28,28 @@ import { shouldAutoGrantCampaignSkill } from '@/lib/skills';
 import type { CampaignQuestionMode } from '@/lib/gameplayText';
 import { installPhaserAudioGuard } from '@/lib/game/phaserAudioGuard';
 import { destroyPhaserGameSafely } from '@/lib/game/phaserLifecycle';
+import ExpeditionBriefing from '@/components/expedition/ExpeditionBriefing';
+import { generateExpeditionLevel } from '@/lib/expedition/generator';
+import type { ExpeditionNarration } from '@/lib/expedition/story';
+
+/** 无尽远征的启动参数 */
+export interface ExpeditionLaunchConfig {
+    /** 决定地形。同一 seed + depth 得到同一张图。 */
+    seed: string;
+    /** 第几层，从 1 开始 */
+    depth: number;
+    ageGroup?: AgeGroup | null;
+    /** 这一层通关时回调（用来推进到下一层） */
+    onClear?: (depth: number) => void;
+}
 
 interface PlatformGameProps {
     onExit: () => void;
+    /** 传了就进入「无尽远征」模式：程序化生成关卡，不显示战役选择器 */
+    expedition?: ExpeditionLaunchConfig;
 }
 
-export default function PlatformGame({ onExit }: PlatformGameProps) {
+export default function PlatformGame({ onExit, expedition }: PlatformGameProps) {
     const BASE_CAMPAIGN_LIVES = 3;
     const gameRef = useRef<Phaser.Game | null>(null);
     const parentRef = useRef<HTMLDivElement>(null);
@@ -68,6 +84,9 @@ export default function PlatformGame({ onExit }: PlatformGameProps) {
     const [currentLevelIndex, setCurrentLevelIndex] = useState(0);
     const [showCampaignSelector, setShowCampaignSelector] = useState(true);
     const [currentAgeGroup, setCurrentAgeGroup] = useState<AgeGroup | null>(null); // 当前年龄段
+    // 无尽远征：程序化生成的关卡与旁白
+    const [expeditionLevel, setExpeditionLevel] = useState<CampaignLevel | null>(null);
+    const [expeditionNarration, setExpeditionNarration] = useState<ExpeditionNarration | null>(null);
     
     // 题目系统状态
     const [currentQuestion, setCurrentQuestion] = useState<Question | null>(null);
@@ -295,6 +314,36 @@ export default function PlatformGame({ onExit }: PlatformGameProps) {
         startCampaignLevelWithIndex(levelWithRandomQuestions, levelIndex, ageGroup);
     };
 
+    // 无尽远征：按种子生成本层的地形与旁白。换个种子就是换一张图。
+    useEffect(() => {
+        if (!expedition) return;
+        const generated = generateExpeditionLevel({
+            seed: expedition.seed,
+            depth: expedition.depth,
+            ageGroup: expedition.ageGroup,
+        });
+        setExpeditionLevel(generated.level);
+        setExpeditionNarration(generated.narration);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [expedition?.seed, expedition?.depth]);
+
+    // 开始远征关卡：把生成好的关卡包成一个临时战役，复用现有引擎。
+    const startExpeditionLevel = () => {
+        if (!expedition || !expeditionLevel || !expeditionNarration) return;
+        const syntheticCampaign: Campaign = {
+            id: `expedition_run_${expedition.seed}`,
+            name: `${expeditionNarration.act.title} · 第 ${expedition.depth} 层`,
+            description: expeditionNarration.objective,
+            location: expeditionNarration.act.location,
+            theme: expeditionNarration.act.atmosphere,
+            story: expeditionNarration.act.intro,
+            levels: [expeditionLevel],
+            rewards: { xp: 0, coins: 0 },
+        };
+        setExpeditionNarration(null);
+        handleSelectCampaign(syntheticCampaign, 0, expedition.ageGroup ?? undefined);
+    };
+
     // 题目回答正确
     const handleQuestionCorrect = () => {
         console.log('[PlatformGame] handleQuestionCorrect 被调用');
@@ -414,10 +463,13 @@ export default function PlatformGame({ onExit }: PlatformGameProps) {
         // 🔥 标记关卡完成（使用年龄段独立进度）
         unlockRewardSkills(currentCampaignLevel.rewards.skills ?? (currentCampaignLevel.rewards as any).skill);
 
-        if (currentAgeGroup) {
-            completeAgeGroupLevel(currentAgeGroup, currentCampaignLevel.id);
-        } else {
-            completeCampaignLevel(currentCampaignLevel.id);
+        // 无尽远征的关卡不进战役进度（否则战役地图里会塞一堆 expedition_N）
+        if (!expedition) {
+            if (currentAgeGroup) {
+                completeAgeGroupLevel(currentAgeGroup, currentCampaignLevel.id);
+            } else {
+                completeCampaignLevel(currentCampaignLevel.id);
+            }
         }
         
         const nextLevelIndex = currentLevelIndex + 1;
@@ -462,10 +514,12 @@ export default function PlatformGame({ onExit }: PlatformGameProps) {
                 }
             }
 
-            if (currentAgeGroup) {
-                completeAgeGroupCampaign(currentAgeGroup, selectedCampaign.id);
-            } else {
-                completeCampaign(selectedCampaign.id);
+            if (!expedition) {
+                if (currentAgeGroup) {
+                    completeAgeGroupCampaign(currentAgeGroup, selectedCampaign.id);
+                } else {
+                    completeCampaign(selectedCampaign.id);
+                }
             }
             // 🔥 延迟返回战役列表，确保状态更新完成
             // 这样可以避免 CampaignSelector 在状态更新前渲染导致解锁状态不正确
@@ -652,7 +706,19 @@ export default function PlatformGame({ onExit }: PlatformGameProps) {
     };
 
     // 显示战役选择器
-    if (showCampaignSelector) {
+    // 无尽远征：进入关卡前的剧情简报
+    if (expedition && expeditionNarration) {
+        return (
+            <ExpeditionBriefing
+                narration={expeditionNarration}
+                onStart={startExpeditionLevel}
+                onQuit={onExit}
+            />
+        );
+    }
+
+    // 显示战役选择器（远征模式不显示）
+    if (showCampaignSelector && !expedition) {
         return (
             <CampaignSelector
                 onSelectCampaign={handleSelectCampaign}
@@ -775,6 +841,11 @@ export default function PlatformGame({ onExit }: PlatformGameProps) {
                         <button
                             onClick={() => {
                                 destroyPlatformGame();
+                                if (expedition) {
+                                    // 远征：回到远征地图，而不是战役列表
+                                    onExit();
+                                    return;
+                                }
                                 setShowCampaignSelector(true);
                                 setSelectedCampaign(null);
                                 setCurrentCampaignLevel(null);
@@ -782,7 +853,7 @@ export default function PlatformGame({ onExit }: PlatformGameProps) {
                             }}
                             className="bg-red-900/300 hover:bg-red-600 text-white font-bold py-1 px-2 md:py-2 md:px-4 rounded-lg transition-colors text-xs md:text-base"
                         >
-                            ← <span className="hidden md:inline">返回战役选择</span>
+                            ← <span className="hidden md:inline">{expedition ? '返回远征地图' : '返回战役选择'}</span>
                         </button>
                     </div>
                 </div>
@@ -815,6 +886,11 @@ export default function PlatformGame({ onExit }: PlatformGameProps) {
                     onClose={() => {
                         setShowLevelComplete(false);
                         setLevelCompleteData(null);
+                        if (expedition) {
+                            // 远征：回到远征地图，由那边决定往哪一层深入
+                            onExit();
+                            return;
+                        }
                         setShowCampaignSelector(true);
                         setSelectedCampaign(null);
                         setCurrentCampaignLevel(null);
@@ -823,6 +899,12 @@ export default function PlatformGame({ onExit }: PlatformGameProps) {
                     onNextLevel={() => {
                         setShowLevelComplete(false);
                         setLevelCompleteData(null);
+                        if (expedition) {
+                            // 远征：这一层过了，回远征地图继续往深处走
+                            expedition.onClear?.(expedition.depth);
+                            onExit();
+                            return;
+                        }
                         // 进入下一关逻辑
                     }}
                     onRetry={() => {

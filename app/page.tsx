@@ -20,7 +20,7 @@ import { getLearningChapter, getLearningCopy, type LearningSubjectId } from "@/l
 import { IS_EXPLORE_ENABLED } from "@/lib/adventure3d/feature";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { Trophy, LogOut, User, Volume2, VolumeX, Languages, Globe2, BrainCircuit, ExternalLink, Keyboard, Gamepad2, Menu, X, Compass } from "lucide-react";
+import { Trophy, LogOut, User, Volume2, VolumeX, Languages, Globe2, BrainCircuit, ExternalLink, Keyboard, Gamepad2, Menu, X, Compass, Swords } from "lucide-react";
 import Footer from "@/components/Footer";
 import CoinBalance from "@/components/ui/CoinBalance";
 import CoinHistory from "@/components/ui/CoinHistory";
@@ -485,6 +485,24 @@ export default function Home() {
                         </div>
                     </button>
                     )}
+
+                    {/* 无尽远征 - 程序化生成的无限关卡，带五幕剧情 */}
+                    <button
+                        onClick={() => router.push('/expedition')}
+                        className="relative w-full mb-4 sm:mb-8 p-4 sm:p-6 bg-gradient-to-r from-amber-600 to-rose-600 hover:from-amber-500 hover:to-rose-500 rounded-xl border-2 sm:border-4 border-amber-400 transition-all active:scale-95 sm:hover:scale-105 group min-h-[80px]"
+                    >
+                        <div className="flex items-center justify-center gap-2 sm:gap-4">
+                            <span className="flex h-10 w-10 items-center justify-center rounded-2xl border border-amber-100/30 bg-white/10 text-white sm:h-14 sm:w-14">
+                                <Swords className="h-5 w-5 sm:h-7 sm:w-7" />
+                            </span>
+                            <div className="text-left">
+                                <h2 className="text-xl sm:text-3xl font-pixel text-white">无尽远征</h2>
+                                <p className="text-amber-100 text-xs sm:text-sm mt-1">
+                                    关卡随机生成、层层深入，五幕剧情从古老背打到零号机房
+                                </p>
+                            </div>
+                        </div>
+                    </button>
 
                     {!selectedSubject ? (
                         <SubjectSelect
