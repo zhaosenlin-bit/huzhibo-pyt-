@@ -324,7 +324,6 @@ export default function PlatformGame({ onExit, expedition }: PlatformGameProps) 
         });
         setExpeditionLevel(generated.level);
         setExpeditionNarration(generated.narration);
-        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [expedition?.seed, expedition?.depth]);
 
     // 开始远征关卡：把生成好的关卡包成一个临时战役，复用现有引擎。

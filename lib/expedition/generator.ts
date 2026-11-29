@@ -20,7 +20,7 @@ import {
     type Question,
 } from '@/lib/campaigns';
 
-import { chance, clamp, createRng, pick, randomInt, type Rng } from './rng';
+import { chance, clamp, createRng, pick, randomInt, type Rng } from '@/lib/utils/rng';
 import { buildNarration, getTierForDepth, type ExpeditionNarration } from './story';
 
 const WORLD_HEIGHT = 600;

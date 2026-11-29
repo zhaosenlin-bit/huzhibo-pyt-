@@ -66,7 +66,7 @@ async function hud(page) {
         return n ? (await loc.first().innerText()).replace(/\s+/g, ' ').trim() : '';
     };
     return {
-        title: await textOf(page.getByText(/第[一二三]章 · /)),
+        title: await textOf(page.getByText(/第[一二三四五]章 · /)),
         objective: await textOf(page.getByText(/^目标：/)),
         notes: await textOf(page.getByText(/练习本 \d+\/6/)),
         nav: await textOf(page.getByText(/在那边 · 还有 \d+ 米/)),
@@ -124,7 +124,14 @@ async function apiResetExplore(token) {
     const res = await fetch(`${API}/progress/explore`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ current: 'q1', done: [], notebooks: [] }),
+        body: JSON.stringify({
+            current: 'q1',
+            done: [],
+            notebooks: [],
+            roundDone: [],
+            clears: {},
+            seed: 'qa-fixed-forest',
+        }),
     });
     if (!res.ok) throw new Error(`reset ${res.status}`);
     return true;
@@ -142,6 +149,8 @@ async function main() {
         ],
     });
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    // 这台机器很慢，dev 模式首次编译要十几秒 —— 默认 30 秒超时不够用
+    ctx.setDefaultTimeout(90000);
     const page = await ctx.newPage();
 
     page.on('console', (msg) => {
@@ -156,7 +165,7 @@ async function main() {
         check('重置云端探索进度', true);
 
         // ---------- 1. 登录 ----------
-        await page.goto(BASE, { waitUntil: 'domcontentloaded' });
+        await page.goto(BASE, { waitUntil: 'domcontentloaded', timeout: 120000 });
         const userInput = page.locator('input[placeholder="输入用户名"]');
         await userInput.waitFor({ state: 'visible', timeout: 20000 });
         await userInput.fill(USER);
@@ -166,8 +175,14 @@ async function main() {
         check('登录成功', true);
 
         // ---------- 2. 进入 3D 场景 ----------
-        await page.goto(`${BASE}/explore`, { waitUntil: 'domcontentloaded' });
-        await page.getByRole('button', { name: /进入森林/ }).click();
+        await page.goto(`${BASE}/explore`, { waitUntil: 'domcontentloaded', timeout: 120000 });
+        await sleep(2000);
+
+        // 页面结构：五章 + 每章都能重玩
+        const replayButtons = await page.getByRole('button', { name: '重玩这章' }).count();
+        check('五章都有「重玩这章」入口', replayButtons === 5, `按钮数=${replayButtons}`);
+
+        await page.getByRole('button', { name: /进入森林|换一片林子/ }).click();
 
         // 模型加载要一会儿（首次进入要下 38 个模型）
         await page.waitForFunction(() => !!window.__adventurePlayer, null, { timeout: 120000 });
@@ -188,6 +203,7 @@ async function main() {
             st.animals[0] ? `首个 ${st.animals[0].id} @ (${st.animals[0].x}, ${st.animals[0].z})` : ''
         );
         check('HUD 显示第一章', /第一章/.test(ui.title), ui.title);
+        const firstForest = st.fragments.map((f) => `${f.id}:${f.x},${f.z}`).sort().join('|');
 
         await page.screenshot({ path: path.join(SHOT_DIR, 'qa-explore-01-scene.png') });
 
@@ -235,27 +251,35 @@ async function main() {
         }
 
         // ---------- 6. 第二章：走到护林员答题 ----------
-        await teleport(page, 21, 19.5);
+        // 护林员每轮位置会变 —— 读场景里的实际位置，别写死
+        const rangerPos = await page.evaluate(() => window.__adventureRanger ?? { x: 21, z: 19 });
+        await teleport(page, rangerPos.x, rangerPos.z + 1.2);
         await sleep(1000);
         ui = await hud(page);
         check('靠近护林员时 HUD 提示按 E', ui.talk.length > 0, ui.talk);
 
         await page.keyboard.press('e');
-        const answerInput = page.locator('textarea[placeholder="请输入代码..."]');
-        const hasQuestion = await answerInput
+        const challengeModal = page.getByText('挑战答题');
+        const hasQuestion = await challengeModal
             .first()
-            .waitFor({ state: 'visible', timeout: 10000 })
+            .waitFor({ state: 'visible', timeout: 15000 })
             .then(() => true)
             .catch(() => false);
         check('第二章：护林员出题', hasQuestion);
         await page.screenshot({ path: path.join(SHOT_DIR, 'qa-explore-03-question.png') });
 
         if (hasQuestion) {
-            // 按 E 打开弹窗时，那个 e 不该被自动聚焦的答题框吃掉
-            const leaked = await answerInput.first().inputValue();
-            check('按 E 不会把 e 打进答题框', leaked === '', `答题框内容="${leaked}"`);
-
-            await answerInput.first().fill('6');
+            // 题目每轮从题库抽，可能是代码题也可能是选择题
+            const codeInput = page.locator('textarea[placeholder="请输入代码..."]');
+            if ((await codeInput.count()) > 0) {
+                // 按 E 打开弹窗时，那个 e 不该被自动聚焦的答题框吃掉
+                const leaked = await codeInput.first().inputValue();
+                check('按 E 不会把 e 打进答题框', leaked === '', `答题框内容="${leaked}"`);
+                await codeInput.first().fill('6');
+            } else {
+                // 选择题：正确答案是第二个选项
+                await page.locator('input[type="radio"]').nth(1).click();
+            }
             await page.getByRole('button', { name: '提交答案' }).click();
             await sleep(1200);
             ui = await waitForHud(page, /第三章/);
@@ -272,20 +296,84 @@ async function main() {
         check('第三章：HUD 显示方向与距离', ui.nav.length > 0, ui.nav);
         await page.screenshot({ path: path.join(SHOT_DIR, 'qa-explore-04-beacon.png') });
 
-        await teleport(page, 3, 7);
+        // 目标点每轮位置不同（营火固定，瞭望塔和石井会搬）
+        const targets = await page.evaluate(() => window.__adventureTargets ?? {
+            camp: { x: 3, z: 6 },
+            tower: { x: -24, z: -18 },
+            well: { x: -18, z: 6 },
+        });
+
+        const dismissReward = async () => {
+            const btn = page.getByRole('button', { name: '继续探索' });
+            if (await btn.count()) {
+                await btn.first().click().catch(() => {});
+                await sleep(400);
+            }
+        };
+
+        await teleport(page, targets.camp.x, targets.camp.z + 1.5);
+        await sleep(1600);
+        await dismissReward();
+        ui = await waitForHud(page, /第四章/);
+        check('第三章：回到营地后推进到第四章', /第四章/.test(ui.title), `${ui.title} / ${ui.objective}`);
+
+        // ---------- 8. 第四章：捡齐 5 本 + 登上瞭望塔 ----------
+        for (const frag of (await probe(page)).fragments.slice(0, 5)) {
+            await teleport(page, frag.x, frag.z + 1.2);
+            await sleep(500);
+        }
+        await sleep(900);
+        await teleport(page, targets.tower.x, targets.tower.z + 1.5);
+        await sleep(1800);
+        ui = await waitForHud(page, /第五章/);
+        check('第四章：捡齐并登上瞭望塔后推进', /第五章/.test(ui.title), `${ui.title} / ${ui.objective}`);
+        await dismissReward();
+
+        // ---------- 9. 第五章：六本全捡 + 去石井 ----------
+        for (const frag of (await probe(page)).fragments) {
+            await teleport(page, frag.x, frag.z + 1.2);
+            await sleep(500);
+        }
+        await sleep(900);
+        await teleport(page, targets.well.x, targets.well.z + 1.5);
+        await sleep(2000);
         const finishedText = page.getByText('探险完成');
         await finishedText.first().waitFor({ state: 'visible', timeout: 20000 }).catch(() => {});
         ui = await hud(page);
-        const finished = await finishedText.count();
-        check('第三章：回到营地后弹出完成提示', finished > 0, ui.objective);
+        check('第五章：通关后弹出完成提示', (await finishedText.count()) > 0, ui.objective);
         await page.screenshot({ path: path.join(SHOT_DIR, 'qa-explore-05-finished.png') });
 
-        // ---------- 8. 云端进度确实落库了（直接问后端） ----------
+        // ---------- 10. 云端进度确实落库了（直接问后端） ----------
         const saved = await apiExploreProgress(apiToken);
         check(
-            '云端已保存三章进度',
-            (saved.done ?? []).length >= 3,
+            '云端已保存五章进度',
+            (saved.done ?? []).length >= 5,
             `done=${JSON.stringify(saved.done)} notebooks=${(saved.notebooks ?? []).length}`
+        );
+        check(
+            '云端记下了通关次数与本轮进度',
+            Object.keys(saved.clears ?? {}).length >= 5 && (saved.roundDone ?? []).length >= 5,
+            `clears=${JSON.stringify(saved.clears)} roundDone=${JSON.stringify(saved.roundDone)}`
+        );
+
+        // ---------- 9. 换一片林子：地形要变 ----------
+        // 先关奖励弹窗（它盖在剧情弹窗上面，不先关就点不到「关闭」）
+        await dismissReward();
+        await page.getByRole('button', { name: '关闭' }).first().click().catch(() => {});
+        await sleep(600);
+        await page.getByRole('button', { name: /返回探索地图|返回开放世界/ }).first().click().catch(() => {});
+        await sleep(2500);
+        await page.getByRole('button', { name: /进入森林|换一片林子/ }).first().click();
+        await page.waitForFunction(() => !!window.__adventureFragments, null, { timeout: 120000 });
+        await sleep(2500);
+        const secondForest = (await probe(page)).fragments
+            .map((f) => `${f.id}:${f.x},${f.z}`)
+            .sort()
+            .join('|');
+        check(
+            '换一片林子后地形确实变了',
+            secondForest !== firstForest,
+            `第一片=${firstForest} 第二片=${secondForest}`
         );
     } catch (err) {
         check('脚本执行', false, String(err?.message ?? err).split('\n')[0]);

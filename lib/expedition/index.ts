@@ -33,5 +33,5 @@ export {
     pickMany,
     randomFloat,
     randomInt,
-} from './rng';
-export type { Rng } from './rng';
+} from '@/lib/utils/rng';
+export type { Rng } from '@/lib/utils/rng';

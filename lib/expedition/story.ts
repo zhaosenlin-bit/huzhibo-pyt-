@@ -9,8 +9,8 @@
  * 每一幕有自己的地点、氛围、敌人代号和关卡素材。
  */
 
-import type { Rng } from './rng';
-import { pick } from './rng';
+import type { Rng } from '@/lib/utils/rng';
+import { pick } from '@/lib/utils/rng';
 
 export interface ExpeditionAct {
     id: string;

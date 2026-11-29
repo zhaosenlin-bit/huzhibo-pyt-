@@ -3,7 +3,7 @@ import {
     generateExpeditionRoute,
 } from '@/lib/expedition/generator';
 import { EXPEDITION_ACTS, getActForDepth, getTierForDepth } from '@/lib/expedition/story';
-import { createRng, hashSeed } from '@/lib/expedition/rng';
+import { createRng, hashSeed } from '@/lib/utils/rng';
 
 const WORLD_HEIGHT = 600;
 
@@ -105,8 +105,8 @@ describe('远征 · 关卡生成', () => {
         const shallow = generateExpeditionLevel({ seed: 'diff', depth: 1 });
         const deep = generateExpeditionLevel({ seed: 'diff', depth: 18 });
 
-        expect(deep.level.campaignMapData!.width).toBeGreaterThan(
-            shallow.level.campaignMapData!.width
+        expect(deep.level.campaignMapData!.width ?? 0).toBeGreaterThan(
+            shallow.level.campaignMapData!.width ?? 0
         );
         expect(deep.level.campaignMapData!.enemies!.length).toBeGreaterThan(
             shallow.level.campaignMapData!.enemies!.length

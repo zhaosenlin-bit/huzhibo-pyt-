@@ -116,7 +116,6 @@ export default function ExpeditionPage() {
             });
             return generated.narration;
         });
-        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [run?.seed, run?.depth, targetDepth, ageGroup]);
 
     const currentAct = useMemo(() => (run ? getActForDepth(targetDepth) : null), [run, targetDepth]);
