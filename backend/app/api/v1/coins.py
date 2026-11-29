@@ -24,6 +24,8 @@ CLIENT_COIN_LIMITS = {
     # 3D 探索：捡回练习本 / 完成章节任务
     "explore_notebook": 50,
     "explore_quest": 300,
+    # 章节通关奖励（后面的章节奖励更高，单笔上限 800）
+    "explore_chapter": 800,
 }
 MAX_DESCRIPTION_LENGTH = 255
 

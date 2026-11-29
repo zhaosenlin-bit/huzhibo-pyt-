@@ -94,7 +94,17 @@ export interface GameProgress {
     // 年龄分组战役进度 (v2.2.0)
     age_group_campaign_progress?: { [ageGroup: string]: { completedLevels: string[]; completedCampaigns: string[] } };
     // 3D 探索任务进度 (v2.4.0)
-    explore_progress?: { current?: string; done?: string[]; notebooks?: string[] };
+    explore_progress?: {
+        current?: string;
+        done?: string[];
+        notebooks?: string[];
+        /** 每章累计通关次数 */
+        clears?: Record<string, number>;
+        /** 当前林子的种子 */
+        seed?: string;
+        /** 本轮已通关的章节 */
+        roundDone?: string[];
+    };
 }
 
 export interface LevelCompletion {
@@ -127,7 +137,14 @@ export async function saveProgress(progress: GameProgress, token: string): Promi
  * 探索进度很容易「捡了但存不进去」。
  */
 export async function saveExploreProgress(
-    progress: { current?: string; done?: string[]; notebooks?: string[] },
+    progress: {
+        current?: string;
+        done?: string[];
+        notebooks?: string[];
+        clears?: Record<string, number>;
+        seed?: string;
+        roundDone?: string[];
+    },
     token: string
 ): Promise<void> {
     const response = await fetch(`${getApiUrl()}/progress/explore`, {

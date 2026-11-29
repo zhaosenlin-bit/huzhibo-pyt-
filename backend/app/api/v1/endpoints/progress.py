@@ -153,6 +153,10 @@ async def save_explore_progress(
         "current": payload.current,
         "done": payload.done or [],
         "notebooks": payload.notebooks or [],
+        "clears": payload.clears or {},
+        "seed": payload.seed or "",
+        # 键名用驼峰，跟前端 explore_progress 的结构保持一致
+        "roundDone": payload.round_done or [],
     })
     db.commit()
     db.refresh(user_progress)

@@ -23,31 +23,33 @@ import { clone as skeletonClone } from 'three/addons/utils/SkeletonUtils.js';
 import { useAuthStore } from '@/store/authStore';
 import { useGameStore } from '@/store/gameStore';
 import { addCoinsToServer } from '@/lib/api/coinAPI';
+import type { Question } from '@/lib/campaigns';
 import QuestionModal from '@/components/game/QuestionModal';
 import { loadAdventureScene } from '@/lib/adventure3d/loadAdventureModels';
 import { loadOwnModelInstance } from '@/lib/adventure3d/ownModels';
 import { OWN_PROPS } from '@/lib/adventure3d/ownProps';
 import {
-  ANIMALS,
-  BLOCKERS,
-  CAMP,
   FRAGMENT_MODEL_ID,
-  FRAGMENT_SPOTS,
   getTerrainHeight,
-  PLACEMENTS,
   PLAYER_MODEL_ID,
-  RANGER,
   SPAWN,
   TERRAIN_MODEL_ID,
   WORLD_RADIUS,
   type AdventureAnimal,
+  type AdventureFragmentSpot,
+  type AdventurePlacement,
 } from '@/lib/adventure3d/sceneLayout';
+import { buildForestVariant, RANGER_MODEL_ID, type ForestVariant } from '@/lib/adventure3d/variants';
 import {
   EMPTY_EXPLORE_PROGRESS,
   EXPLORE_QUESTS,
   EXPLORE_SKILL_NAMES,
   getQuest,
+  getObjectiveCount,
+  pickChallenge,
+  getObjectiveTarget,
   isObjectiveMet,
+  TOTAL_FRAGMENTS,
   NOTEBOOK_REWARD,
   type ExploreProgress,
   type ExploreQuest,
@@ -95,9 +97,15 @@ function poseCharacter(group: THREE.Group) {
 }
 
 /** 场景里的所有静态摆件。同一模型的多个实例共享几何体，只克隆节点。 */
-function AdventureProps({ models }: { models: Map<string, THREE.Group> }) {
-  const items = useMemo(() => {
-    return PLACEMENTS.map((placement, index) => {
+function AdventureProps({
+    models,
+    placements,
+}: {
+    models: Map<string, THREE.Group>;
+    placements: AdventurePlacement[];
+}) {
+    const items = useMemo(() => {
+        return placements.map((placement, index) => {
       const prototype = models.get(placement.id);
       if (!prototype) {
         return null;
@@ -127,11 +135,13 @@ function Terrain({ models }: { models: Map<string, THREE.Group> }) {
 
 /** 代码碎片（练习本堆）：各自旋转，走近就收集。 */
 function CodeFragments({
-  collected,
-  onCollect,
+    collected,
+    onCollect,
+    spots,
 }: {
-  collected: string[];
-  onCollect: (id: string) => void;
+    collected: string[];
+    onCollect: (id: string) => void;
+    spots: AdventureFragmentSpot[];
 }) {
   const itemRefs = useRef<Record<string, THREE.Group | null>>({});
   const onCollectRef = useRef(onCollect);
@@ -140,7 +150,7 @@ function CodeFragments({
 
   const items = useMemo(
     () =>
-      FRAGMENT_SPOTS.map((spot) => {
+        spots.map((spot) => {
         const prototype = models.get(FRAGMENT_MODEL_ID);
         if (!prototype) return null;
         const instance = skeletonClone(prototype);
@@ -171,7 +181,7 @@ function CodeFragments({
     const player = (window as unknown as { __adventurePlayer?: PlayerState }).__adventurePlayer;
     const time = state.clock.elapsedTime;
 
-    for (const spot of FRAGMENT_SPOTS) {
+    for (const spot of spots) {
       const node = itemRefs.current[spot.id];
       if (!node) continue;
       if (node.userData.taken) {
@@ -225,12 +235,26 @@ function useCodeFragmentModels() {
 }
 
 /** 护林员阿岚 —— 第二章出题的人。 */
-function Ranger({ models }: { models: Map<string, THREE.Group> }) {
-  const prototype = models.get(RANGER.id);
+function Ranger({
+    models,
+    ranger,
+}: {
+    models: Map<string, THREE.Group>;
+    ranger: ForestVariant['ranger'];
+}) {
+    const prototype = models.get(RANGER_MODEL_ID);
+    // 调试钩子：护林员每轮位置会变，自动化验收要知道去哪儿找他
+    useEffect(() => {
+        (window as unknown as { __adventureRanger?: { x: number; z: number } }).__adventureRanger = {
+            x: ranger.x,
+            z: ranger.z,
+        };
+    }, [ranger]);
+
   const instance = useMemo(() => (prototype ? skeletonClone(prototype) : null), [prototype]);
   if (!instance) return null;
   return (
-    <group position={[RANGER.x, RANGER.y, RANGER.z]} rotation-y={RANGER.rotY}>
+        <group position={[ranger.x, ranger.y, ranger.z]} rotation-y={ranger.rotY}>
       <primitive object={instance} />
       <mesh rotation-x={-Math.PI / 2} position-y={0.05}>
         <ringGeometry args={[0.9, 1.2, 28]} />
@@ -352,7 +376,15 @@ function ObjectiveBeacon({ x, z }: { x: number; z: number }) {
   );
 }
 
-function Player({ model, onMove }: { model?: THREE.Group; onMove: (p: PlayerState) => void }) {
+function Player({
+    model,
+    onMove,
+    blockers,
+}: {
+    model?: THREE.Group;
+    onMove: (p: PlayerState) => void;
+    blockers: ForestVariant['blockers'];
+}) {
   const { camera } = useThree();
   const keys = useRef<Record<string, boolean>>({});
   const state = useRef<PlayerState>({ x: SPAWN.x, z: SPAWN.z, facing: 0 });
@@ -447,7 +479,7 @@ function Player({ model, onMove }: { model?: THREE.Group; onMove: (p: PlayerStat
     }
 
     // 建筑与护林员碰撞 —— 无论是否在移动都要解算，避免人物卡在帐篷里或穿模。
-    for (const blocker of BLOCKERS) {
+    for (const blocker of blockers) {
       const bx = current.x - blocker.x;
       const bz = current.z - blocker.z;
       const bDistance = Math.hypot(bx, bz);
@@ -494,7 +526,13 @@ function Player({ model, onMove }: { model?: THREE.Group; onMove: (p: PlayerStat
  * 靠近护林员时通知外层。
  * 注意：useFrame 只能在 <Canvas> 内部使用，所以这个组件必须放在场景里。
  */
-function RangerProximityWatcher({ onNear }: { onNear: (near: boolean) => void }) {
+function RangerProximityWatcher({
+    onNear,
+    ranger,
+}: {
+    onNear: (near: boolean) => void;
+    ranger: ForestVariant['ranger'];
+}) {
   const last = useRef(false);
   const onNearRef = useRef(onNear);
   onNearRef.current = onNear;
@@ -502,8 +540,8 @@ function RangerProximityWatcher({ onNear }: { onNear: (near: boolean) => void })
   useFrame(() => {
     const player = (window as unknown as { __adventurePlayer?: PlayerState }).__adventurePlayer;
     if (!player) return;
-    const dx = player.x - RANGER.x;
-    const dz = player.z - RANGER.z;
+    const dx = player.x - ranger.x;
+    const dz = player.z - ranger.z;
     const near = dx * dx + dz * dz < TALK_DISTANCE * TALK_DISTANCE;
     if (near !== last.current) {
       last.current = near;
@@ -516,19 +554,21 @@ function RangerProximityWatcher({ onNear }: { onNear: (near: boolean) => void })
 
 /** 场景根：地形、光照、道具、碎片、NPC、玩家。 */
 function AdventureScene({
-  models,
-  collected,
-  onCollect,
-  onPlayerMove,
-  onNearRanger,
-  objectiveTarget,
+    models,
+    variant,
+    collected,
+    onCollect,
+    onPlayerMove,
+    onNearRanger,
+    objectiveTarget,
 }: {
-  models: Map<string, THREE.Group>;
-  collected: string[];
-  onCollect: (id: string) => void;
-  onPlayerMove: (p: PlayerState) => void;
-  onNearRanger: (near: boolean) => void;
-  objectiveTarget: { x: number; z: number } | null;
+    models: Map<string, THREE.Group>;
+    variant: ForestVariant;
+    collected: string[];
+    onCollect: (id: string) => void;
+    onPlayerMove: (p: PlayerState) => void;
+    onNearRanger: (near: boolean) => void;
+    objectiveTarget: { x: number; z: number } | null;
 }) {
   return (
     <>
@@ -556,15 +596,19 @@ function AdventureScene({
       </mesh>
 
       <Terrain models={models} />
-      <AdventureProps models={models} />
       <OwnProps />
-      {ANIMALS.map((animal) => (
+      <AdventureProps models={models} placements={variant.props} />
+      {variant.animals.map((animal) => (
         <Animal key={animal.id} model={models.get(animal.id)} home={animal} />
       ))}
-      <CodeFragments collected={collected} onCollect={onCollect} />
-      <Ranger models={models} />
-      <Player model={models.get(PLAYER_MODEL_ID)} onMove={onPlayerMove} />
-      <RangerProximityWatcher onNear={onNearRanger} />
+      <CodeFragments collected={collected} onCollect={onCollect} spots={variant.fragments} />
+      <Ranger models={models} ranger={variant.ranger} />
+      <Player
+        model={models.get(PLAYER_MODEL_ID)}
+        onMove={onPlayerMove}
+        blockers={variant.blockers}
+      />
+      <RangerProximityWatcher onNear={onNearRanger} ranger={variant.ranger} />
       {objectiveTarget ? <ObjectiveBeacon x={objectiveTarget.x} z={objectiveTarget.z} /> : null}
     </>
   );
@@ -572,9 +616,11 @@ function AdventureScene({
 
 export interface Adventure3DProps {
   onExit: () => void;
+  /** 退出按钮的文案（从开放世界进来 / 从探索页进来，说的不是一回事） */
+  exitLabel?: string;
 }
 
-export default function Adventure3D({ onExit }: Adventure3DProps) {
+export default function Adventure3D({ onExit, exitLabel }: Adventure3DProps) {
   const [models, setModels] = useState<Map<string, THREE.Group> | null>(null);
   const [loadProgress, setLoadProgress] = useState({ done: 0, total: 1 });
   const [progress, setProgress] = useState<ExploreProgress>(EMPTY_EXPLORE_PROGRESS);
@@ -582,9 +628,17 @@ export default function Adventure3D({ onExit }: Adventure3DProps) {
   const [storyQuest, setStoryQuest] = useState<ExploreQuest | null>(null);
   const [storyLine, setStoryLine] = useState(0);
   const [reward, setReward] = useState<{ title: string; lines: string[] } | null>(null);
-  const [challengeQuest, setChallengeQuest] = useState<ExploreQuest | null>(null);
+  // 答题弹窗：章节 + 这一轮挑中的那道题
+  const [challengeQuest, setChallengeQuest] = useState<{
+    quest: ExploreQuest;
+    question: Question;
+  } | null>(null);
   const [nearRanger, setNearRanger] = useState(false);
   const [finished, setFinished] = useState(false);
+  // 当前这片林子的种子 —— 同 seed 一定得到同一片林子，换 seed 就换一片
+  const [seed, setSeed] = useState<string | null>(null);
+  // 结算中的章：防同一帧被两条路径各触发一次
+  const completingRef = useRef(false);
 
   const { token } = useAuthStore();
   const exploreProgress = useGameStore((state) => state.exploreProgress);
@@ -593,18 +647,63 @@ export default function Adventure3D({ onExit }: Adventure3DProps) {
   const addDiamonds = useGameStore((state) => state.addCoins);
   const unlockSkill = useGameStore((state) => state.unlockSkill);
 
+  // 种子：云端存着（换设备也认得同一片林子），没有就生成一片新的。
+  // 云端进度是异步回来的，所以要等它 —— 不然会把云端的种子覆盖成本地生成的。
+  const cloudSeed = exploreProgress?.seed;
+  const lastSyncTime = useGameStore((state) => state.lastSyncTime);
+
+  useEffect(() => {
+    if (seed) return;
+    if (cloudSeed) {
+      setSeed(cloudSeed);
+      return;
+    }
+    if (lastSyncTime) {
+      // 云端加载完了但没有种子 —— 第一次玩，生成一片新林子并存回去
+      const next = `forest-${Date.now().toString(36)}`;
+      setSeed(next);
+      setExploreProgress({
+        ...(exploreProgress ?? EMPTY_EXPLORE_PROGRESS),
+        seed: next,
+      });
+      return;
+    }
+    // 云端还没回来（或者后端挂了）：最多等 5 秒，别把玩家卡在加载页
+    const timer = setTimeout(() => {
+      setSeed((prev) => prev ?? `forest-${Date.now().toString(36)}`);
+    }, 5000);
+    return () => clearTimeout(timer);
+  }, [seed, cloudSeed, lastSyncTime]);
+
+  // 云端进度回来得晚：如果玩家还没捡到东西，就以云端的种子为准
+  useEffect(() => {
+    if (!cloudSeed || !seed || seed === cloudSeed) return;
+    if ((exploreProgress?.notebooks?.length ?? 0) > 0) return;
+    setSeed(cloudSeed);
+  }, [cloudSeed, seed, exploreProgress?.notebooks?.length]);
+
+  /** 这一轮的林子：地形、碎片、动物、目标点全由种子决定 */
+  const variant = useMemo(() => (seed ? buildForestVariant(seed) : null), [seed]);
+
+  // 调试钩子：本轮三个目标点在哪（营火固定，瞭望塔和石井每轮变）
+  useEffect(() => {
+    if (!variant) return;
+    (window as unknown as { __adventureTargets?: ForestVariant['targets'] }).__adventureTargets =
+      variant.targets;
+  }, [variant]);
+
   const requiredIds = useMemo(
     () =>
       Array.from(
         new Set([
-          ...PLACEMENTS.map((p) => p.id),
-          ...ANIMALS.map((a) => a.id),
+          ...(variant?.props ?? []).map((p) => p.id),
+          ...(variant?.animals ?? []).map((a) => a.id),
           PLAYER_MODEL_ID,
-          RANGER.id,
+          RANGER_MODEL_ID,
           TERRAIN_MODEL_ID,
         ])
       ),
-    []
+    [variant]
   );
 
   useEffect(() => {
@@ -639,7 +738,7 @@ export default function Adventure3D({ onExit }: Adventure3DProps) {
       if (coins > 0) {
         try {
           if (token) {
-            await addCoinsToServer(coins, 'explore_quest', `3D探索 · ${quest.title}`, token);
+            await addCoinsToServer(coins, 'explore_chapter', `3D探索 · ${quest.title}`, token);
           }
         } catch (error) {
           console.error('[Adventure3D] 金币发放失败', error);
@@ -665,23 +764,37 @@ export default function Adventure3D({ onExit }: Adventure3DProps) {
     async (quest: ExploreQuest, source?: ExploreProgress) => {
       const base = source ?? progress;
       // 防重复结算：同一章可能被 collect / reach 两条路径各触发一次。
-      if (base.done.includes(quest.id)) {
-        return;
-      }
+      // 注意不能用「done 里已经有这一章」来判 —— 章节就是要能重玩的。
+      // 判据是「本轮（roundDone）有没有通关」，换林子才会清零。
+      if (completingRef.current) return;
+      if ((base.roundDone ?? []).includes(quest.id)) return;
 
-      const lines = await grantRewards(quest);
-      const nextIndex = EXPLORE_QUESTS.findIndex((q) => q.id === quest.id);
-      const nextQuest = EXPLORE_QUESTS[nextIndex + 1];
-      const done = Array.from(new Set([...base.done, quest.id]));
+      completingRef.current = true;
+      try {
+        const lines = await grantRewards(quest);
+        const nextIndex = EXPLORE_QUESTS.findIndex((q) => q.id === quest.id);
+        const nextQuest = EXPLORE_QUESTS[nextIndex + 1];
+        const done = Array.from(new Set([...base.done, quest.id]));
+        const roundDone = Array.from(new Set([...(base.roundDone ?? []), quest.id]));
+        const clears = {
+          ...(base.clears ?? {}),
+          [quest.id]: (base.clears?.[quest.id] ?? 0) + 1,
+        };
 
-      setReward({ title: quest.title, lines });
-      setExploreProgress({
-        current: nextQuest ? nextQuest.id : quest.id,
-        done,
-        notebooks: base.notebooks,
-      });
-      if (!nextQuest) {
-        setFinished(true);
+        setReward({ title: quest.title, lines });
+        setExploreProgress({
+          current: nextQuest ? nextQuest.id : quest.id,
+          done,
+          notebooks: base.notebooks,
+          roundDone,
+          clears,
+          seed: base.seed,
+        });
+        if (!nextQuest) {
+          setFinished(true);
+        }
+      } finally {
+        completingRef.current = false;
       }
     },
     [grantRewards, progress, setExploreProgress]
@@ -706,7 +819,11 @@ export default function Adventure3D({ onExit }: Adventure3DProps) {
 
       // 目标达成就立刻推进到下一章（第一章「找回 3 本练习本」靠这条路径完成）
       const quest = getQuest(next.current);
-      if (quest && quest.objective.kind === 'collect' && notebooks.length >= quest.objective.count) {
+      if (
+        quest &&
+        quest.objective.kind === 'collect' &&
+        notebooks.length >= getObjectiveCount(quest, next)
+      ) {
         void completeQuest(quest, next);
       }
     },
@@ -718,18 +835,21 @@ export default function Adventure3D({ onExit }: Adventure3DProps) {
     if (!currentQuest) return;
 
     // 目标已经达成就先结算（比如第一章捡满 3 本但还没触发自动推进）
-    if (isObjectiveMet(currentQuest, progress, playerPos)) {
+    if (variant && isObjectiveMet(currentQuest, progress, playerPos, variant.targets)) {
       void completeQuest(currentQuest);
       return;
     }
 
     if (currentQuest.objective.kind === 'answer') {
-      setChallengeQuest(currentQuest);
+      const question = pickChallenge(currentQuest, seed ?? undefined);
+      if (question) {
+        setChallengeQuest({ quest: currentQuest, question });
+      }
       return;
     }
     setStoryQuest(currentQuest);
     setStoryLine(0);
-  }, [currentQuest, progress, playerPos, completeQuest]);
+  }, [currentQuest, progress, playerPos, variant, completeQuest]);
 
   // E / F 键交互
   useEffect(() => {
@@ -748,23 +868,26 @@ export default function Adventure3D({ onExit }: Adventure3DProps) {
   }, [nearRanger, handleTalk]);
 
 
-  // 「回到营地」目标：走到位置就完成
+  // 目标达成就结算：走到某个地方（营火 / 瞭望塔 / 石井）、或者捡够练习本
   useEffect(() => {
-    if (!currentQuest || currentQuest.objective.kind !== 'reach') return;
-    if (!isObjectiveMet(currentQuest, progress, playerPos)) return;
+    if (!currentQuest || !variant) return;
+    // 答题章要跟护林员对话触发，不走这条
+    if (currentQuest.objective.kind === 'answer') return;
+    if (!isObjectiveMet(currentQuest, progress, playerPos, variant.targets)) return;
     void completeQuest(currentQuest);
-  }, [currentQuest, progress, playerPos, completeQuest]);
+  }, [currentQuest, progress, playerPos, variant, completeQuest]);
 
-  const loaded = models !== null;
+  const loaded = models !== null && variant !== null;
   const notebookCount = progress.notebooks.length;
   // 「走到某处」类目标：算出方向与距离，HUD 提示 + 场景里发光标
   const allQuestsDone = progress.done.length >= EXPLORE_QUESTS.length;
   const objectiveTarget = useMemo(() => {
-    if (!currentQuest || currentQuest.objective.kind !== 'reach') return null;
-    // 三章都做完了就别再指路了：否则光标一直戳在营火上，像个没做完的任务。
+    if (!currentQuest || !variant) return null;
+    // 全做完了就别再指路了：否则光标一直戳在营火上，像个没做完的任务。
     if (allQuestsDone) return null;
-    return { x: currentQuest.objective.x, z: currentQuest.objective.z };
-  }, [currentQuest, allQuestsDone]);
+    const target = getObjectiveTarget(currentQuest, variant.targets);
+    return target ? { x: target.x, z: target.z, label: target.label } : null;
+  }, [currentQuest, variant, allQuestsDone]);
 
   const objectiveHint = useMemo(() => {
     if (!objectiveTarget) return null;
@@ -776,15 +899,23 @@ export default function Adventure3D({ onExit }: Adventure3DProps) {
     return { arrow, distance: Math.round(distance) };
   }, [objectiveTarget, playerPos]);
 
-  const questObjectiveText = allQuestsDone
-    ? '探险完成'
-    : currentQuest
-      ? currentQuest.objective.kind === 'collect'
-        ? `找回练习本 ${Math.min(notebookCount, currentQuest.objective.count)}/${currentQuest.objective.count}`
-        : currentQuest.objective.kind === 'answer'
-          ? '回答护林员的问题'
-          : `前往${currentQuest.objective.label}`
-      : '探险完成';
+  const questObjectiveText = useMemo(() => {
+    if (allQuestsDone) return '探险完成';
+    if (!currentQuest) return '探险完成';
+    if (currentQuest.objective.kind === 'collect') {
+      const need = getObjectiveCount(currentQuest, progress);
+      return `找回练习本 ${Math.min(notebookCount, need)}/${need}`;
+    }
+    if (currentQuest.objective.kind === 'answer') {
+      return '回答护林员的问题';
+    }
+    const target = variant ? variant.targets[currentQuest.objective.target] : null;
+    if (currentQuest.objective.kind === 'collect_and_reach') {
+      const need = getObjectiveCount(currentQuest, progress);
+      return `捡齐 ${need} 本，再前往${target?.label ?? '目标'}`;
+    }
+    return `前往${target?.label ?? '目标'}`;
+  }, [allQuestsDone, currentQuest, notebookCount, progress, variant]);
 
   return (
     <div className="fixed inset-0 z-[80] flex flex-col bg-[#0a0e27]">
@@ -804,11 +935,11 @@ export default function Adventure3D({ onExit }: Adventure3DProps) {
           {objectiveHint ? (
             <p className="mt-0.5 text-[11px] font-medium text-amber-200">
               <span className="mr-1">{objectiveHint.arrow}</span>
-              {currentQuest?.objective.kind === 'reach' ? currentQuest.objective.label : '目标'}在那边 · 还有 {objectiveHint.distance} 米
+              {objectiveTarget?.label ?? '目标'}在那边 · 还有 {objectiveHint.distance} 米
             </p>
           ) : null}
           <p className="mt-0.5 text-[11px] text-slate-500">
-            练习本 {notebookCount}/{FRAGMENT_SPOTS.length} · 方向键 / WASD 移动
+            练习本 {notebookCount}/{TOTAL_FRAGMENTS} · 方向键 / WASD 移动
             {nearRanger ? ' · 按 E 与护林员交谈' : ''}
           </p>
         </div>
@@ -818,7 +949,7 @@ export default function Adventure3D({ onExit }: Adventure3DProps) {
           onClick={onExit}
           className="pointer-events-auto rounded-xl border border-white/15 bg-slate-900/70 px-4 py-2 text-sm text-slate-200 backdrop-blur transition hover:bg-slate-800/80"
         >
-          ← 返回开放世界
+          ← {exitLabel ?? '返回开放世界'}
         </button>
       </div>
 
@@ -833,6 +964,7 @@ export default function Adventure3D({ onExit }: Adventure3DProps) {
           >
             <AdventureScene
               models={models}
+              variant={variant!}
               collected={progress.notebooks}
               onCollect={handleCollectNotebook}
               onPlayerMove={setPlayerPos}
@@ -921,14 +1053,14 @@ export default function Adventure3D({ onExit }: Adventure3DProps) {
       ) : null}
 
       {/* 挑战答题 */}
-      {challengeQuest?.challenge ? (
+      {challengeQuest ? (
         <QuestionModal
           isOpen
-          question={challengeQuest.challenge}
+          question={challengeQuest.question}
           onClose={() => setChallengeQuest(null)}
           onCorrect={() => {
             setChallengeQuest(null);
-            void completeQuest(challengeQuest);
+            void completeQuest(challengeQuest.quest);
           }}
           onWrong={() => {
             /* 答错留在原地，可以重试 */

@@ -16,6 +16,7 @@ import path from 'node:path';
 const TERRAIN_ID = 'nature-forest-terrain-0e61f0';
 const TERRAIN_API = `https://polyfork.dev/api/terrain/${TERRAIN_ID}`;
 const OUT_FILE = path.resolve('lib/adventure3d/sceneLayout.ts');
+const OUT_SPOTS_FILE = path.resolve('lib/adventure3d/variantSpots.ts');
 
 /** 摆位清单：[模型 id, x, z, rotY?, scale?] */
 const PLACEMENTS = [
@@ -145,6 +146,56 @@ const FRAGMENTS = [
 const NPC = { id: 'forest-ranger-6906b0', x: 21, z: 19, rotY: -2.4 };
 
 const BATCH_SIZE = 20;
+
+/**
+ * 「3D探索」要能重复玩：每次重玩林子里的东西位置都不一样。
+ * 但摆件必须稳稳落在地形上 —— 靠插值算高度最大能差 1.16 米，模型会浮空。
+ * 所以这里给每个散件多查几个「精确高度」的候选点，运行时只在候选点里挑。
+ */
+
+/** 可以挪动的散件（灌木、蕨类、草丛、小花……）。大型地标和地形不动 —— 它们是地图的锚点。 */
+const MOVABLE_PROP_IDS = new Set([
+  'round-bush-cd2ac0',
+  'fern-plant-1559b8',
+  'grass-tuft-a40a08',
+  'wildflower-68d3a1',
+  'cattail-reed-6abbb3',
+  'small-rock-db33a7',
+  'medium-rock-e08405',
+  'tree-stump-ec3f48',
+  'dead-tree-6795fa',
+  'young-pine-0d7695',
+  // 第四章、第五章的目标点 —— 位置每轮变，得重新找
+  'fire-lookout-tower-75a129',
+  'stone-well-2b4717',
+]);
+
+/** 确定性伪随机：候选点必须每次跑脚本都一样，否则 git diff 会一直变。 */
+function makeRng(seed) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** 在 (x,z) 周围生成 count 个候选点 */
+function candidatesFor(x, z, count, minR, maxR, seed) {
+  const rng = makeRng(seed);
+  const out = [];
+  for (let i = 0; i < count; i += 1) {
+    const angle = (i / count) * Math.PI * 2 + rng() * 0.9;
+    const r = minR + rng() * (maxR - minR);
+    out.push({
+      x: Math.round(x + Math.cos(angle) * r),
+      z: Math.round(z + Math.sin(angle) * r),
+    });
+  }
+  return out;
+}
 
 /** 玩家可行走范围（米），高度网格覆盖这个范围 */
 const GRID_MIN = -32;
@@ -345,6 +396,95 @@ export const TERRAIN_MODEL_ID = 'nature-forest-terrain-0e61f0';
 }
 
 async function main() {
+/** 把候选点写成 lib/adventure3d/variantSpots.ts */
+function buildSpotsFile(candidateHeights, groups) {
+  const resolve = (list) =>
+    list
+      .map((p) => {
+        const point = candidateHeights.get(`${p.x},${p.z}`);
+        // 不在地形网格上的点直接丢开 —— 那种点高度是假的，模型会悬空或者埋进地里
+        if (!point || point.on_mesh === false) return null;
+        return { x: p.x, z: p.z, y: Math.round(point.y * 100) / 100 };
+      })
+      .filter(Boolean);
+
+  const block = (list) =>
+    list
+      .map((cands) => {
+        const items = resolve(cands);
+        if (!items.length) return '  [],';
+        return (
+          '  [\n' +
+          items.map((c) => `    { x: ${c.x}, z: ${c.z}, y: ${c.y} },`).join('\n') +
+          '\n  ],'
+        );
+      })
+      .join('\n');
+
+  const rangerItems = resolve(groups.rangerCandidates);
+  const rangerBlock =
+    rangerItems.length > 0
+      ? '[\n' +
+          rangerItems.map((c) => `  { x: ${c.x}, z: ${c.z}, y: ${c.y} },`).join('\n') +
+          '\n]'
+      : '[]';
+
+  return `/**
+ * 「3D探险」的候选摆位 —— 由 scripts/generate-adventure-layout.mjs 生成，请勿手改。
+ *
+ * 用途：让 3D 探索能重复玩。每次重玩，散件/碎片/动物/护林员都换一个位置，
+ * 林子看起来就变了。
+ *
+ * 这里的 y 全部来自地形 API 的精确高度（不是插值），所以模型不会浮空。
+ * 不在地形网格上的候选点已经被剔除。
+ *
+ * 重新生成：node scripts/generate-adventure-layout.mjs
+ */
+
+export interface SpotCandidate {
+  x: number;
+  z: number;
+  y: number;
+}
+
+/** 与 sceneLayout.PLACEMENTS 一一对应；只有散件有候选点 */
+export const PROP_SPOT_CANDIDATES: SpotCandidate[][] = [
+${block(groups.propCandidates)}
+];
+
+/** 与 sceneLayout.FRAGMENT_SPOTS 一一对应 */
+export const FRAGMENT_SPOT_CANDIDATES: SpotCandidate[][] = [
+${block(groups.fragmentCandidates)}
+];
+
+/** 与 sceneLayout.ANIMALS 一一对应 */
+export const ANIMAL_SPOT_CANDIDATES: SpotCandidate[][] = [
+${block(groups.animalCandidates)}
+];
+
+/** 护林员阿岚的备选站位（始终在护林站附近） */
+export const RANGER_SPOT_CANDIDATES: SpotCandidate[] = ${rangerBlock};
+`;
+}
+
+  // 候选点：让「3D探索」能重复玩 —— 散件、碎片、动物、护林员各自有几个精确高度的备选位置
+  const propCandidates = PLACEMENTS.map(([id, x, z], index) =>
+    MOVABLE_PROP_IDS.has(id) ? candidatesFor(x, z, 3, 2.5, 4.5, 1000 + index) : []
+  );
+  const fragmentCandidates = FRAGMENTS.map(([, x, z], index) =>
+    candidatesFor(x, z, 4, 4, 9, 2000 + index)
+  );
+  const animalCandidates = ANIMALS.map(([, x, z], index) =>
+    candidatesFor(x, z, 3, 3.5, 7, 3000 + index)
+  );
+  const rangerCandidates = candidatesFor(NPC.x, NPC.z, 3, 1.2, 2.6, 4000);
+
+  const candidatePoints = [
+    ...propCandidates.flat(),
+    ...fragmentCandidates.flat(),
+    ...animalCandidates.flat(),
+    ...rangerCandidates,
+  ];
   const points = [
     ...PLACEMENTS.map(([, x, z]) => ({ x, z })),
     ...ANIMALS.map(([, x, z]) => ({ x, z })),
@@ -365,6 +505,20 @@ async function main() {
 
   fs.writeFileSync(OUT_FILE, buildFile(heights, gridHeights), 'utf8');
   console.log(`已写入 ${path.relative(process.cwd(), OUT_FILE)}`);
+
+  console.log(`查询 ${candidatePoints.length} 个候选点…`);
+  const candidateHeights = await fetchHeights(candidatePoints);
+  fs.writeFileSync(
+    OUT_SPOTS_FILE,
+    buildSpotsFile(candidateHeights, {
+      propCandidates,
+      fragmentCandidates,
+      animalCandidates,
+      rangerCandidates,
+    }),
+    'utf8',
+  );
+  console.log(`已写入 ${path.relative(process.cwd(), OUT_SPOTS_FILE)}`);
 }
 
 main().catch((error) => {

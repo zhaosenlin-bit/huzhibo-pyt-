@@ -35,6 +35,12 @@ class ExploreProgressRequest(BaseModel):
     current: str = "q1"
     done: List[str] = []
     notebooks: List[str] = []
+    # 每章累计通关次数（重玩时目标会变严，要记着通关过几次）
+    clears: Dict[str, int] = {}
+    # 当前这片林子的种子（换林子就换一份地形）
+    seed: str = ""
+    # 本轮已通关的章节（换林子就清零）
+    round_done: List[str] = []
 
 class ExploreProgressResponse(BaseModel):
     user_id: int
